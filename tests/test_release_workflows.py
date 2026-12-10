@@ -146,5 +146,65 @@ class CreateVersionTagStepsTest(unittest.TestCase):
             self.assertIn(f'| {tag} | v2.2.0 |', summary)
 
 
+class UpdateWorkflowStepsTest(unittest.TestCase):
+    def test_pull_request_is_named_after_the_packaged_version(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/update-claude-code.yml').read_text())
+        steps = workflow['jobs']['check-and-update']['steps']
+        update = next(step for step in steps if step.get('id') == 'update')
+        pull_request = next(step for step in steps if step.get('id') == 'create-pr')
+        workdir = tempfile.TemporaryDirectory()
+        self.addCleanup(workdir.cleanup)
+        repository = pathlib.Path(workdir.name)
+        (repository / 'package.nix').write_text('version = "2.1.0";\n')
+        (repository / 'scripts').mkdir()
+        # Stands in for the release channel moving to 2.2.0 after the check step ran.
+        (repository / 'scripts/update-version.sh').write_text(
+            '#!/usr/bin/env bash\nprintf \'version = "2.2.0";\\n\' > package.nix\n')
+        (repository / 'scripts/update-version.sh').chmod(0o755)
+        outputs = repository / 'outputs'
+
+        result = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', update['run']],
+                                cwd=repository, env={**os.environ, 'GITHUB_OUTPUT': str(outputs)},
+                                capture_output=True, text=True)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(outputs.read_text(), 'version=2.2.0\n')
+        for field in ('title', 'commit-message', 'branch'):
+            self.assertTrue(pull_request['with'][field].endswith('${{ steps.update.outputs.version }}'),
+                            f'The pull request {field} must name the packaged version')
+
+    def summarize(self, **step_results):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/update-claude-code.yml').read_text())
+        summary = next(step for step in workflow['jobs']['check-and-update']['steps']
+                       if step.get('name') == 'Summary')
+        self.assertEqual(set(step_results), set(summary['env']) - {'CURRENT_VERSION'})
+        workdir = tempfile.TemporaryDirectory()
+        self.addCleanup(workdir.cleanup)
+        report = pathlib.Path(workdir.name) / 'summary.md'
+        subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', summary['run']], check=True,
+                       env={**os.environ, 'GITHUB_STEP_SUMMARY': str(report), 'CURRENT_VERSION': '2.1.0',
+                            **step_results})
+        return report.read_text()
+
+    def test_summary_reports_the_pull_request_only_when_one_was_created(self):
+        created = self.summarize(PACKAGED_VERSION='2.2.0', PULL_REQUEST_NUMBER='7', JOB_STATUS='success')
+        self.assertIn('- **Latest Version:** 2.2.0', created)
+        self.assertIn('Pull request created', created)
+
+        # The check step could not read the release channel, and the update step
+        # then found the packaged version on it.
+        unchanged = self.summarize(PACKAGED_VERSION='2.1.0', PULL_REQUEST_NUMBER='', JOB_STATUS='success')
+        self.assertIn('Already up to date', unchanged)
+        self.assertNotIn('Pull request created', unchanged)
+
+        # Packaging succeeded and a later step failed, with or without a pull request.
+        for pull_request_number in ('', '7'):
+            failed = self.summarize(PACKAGED_VERSION='2.2.0', PULL_REQUEST_NUMBER=pull_request_number,
+                                    JOB_STATUS='failure')
+            self.assertIn('The run did not complete', failed)
+            self.assertNotIn('Already up to date', failed)
+            self.assertNotIn('Pull request created', failed)
+
+
 if __name__ == '__main__':
     unittest.main()
