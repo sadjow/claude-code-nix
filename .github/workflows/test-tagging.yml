@@ -1,12 +1,15 @@
-name: Test Tag Updates
+name: Test Release Automation
 
 on:
   pull_request:
     paths:
       - '.github/workflows/create-version-tag.yml'
       - '.github/workflows/test-tagging.yml'
+      - '.github/workflows/update-claude-code.yml'
       - 'scripts/update-moving-tags.sh'
+      - 'scripts/update-version.sh'
       - 'tests/test-update-moving-tags.sh'
+      - 'tests/test-update-version.sh'
       - 'tests/test_release_workflows.py'
       - 'flake.nix'
   push:
@@ -14,8 +17,11 @@ on:
     paths:
       - '.github/workflows/create-version-tag.yml'
       - '.github/workflows/test-tagging.yml'
+      - '.github/workflows/update-claude-code.yml'
       - 'scripts/update-moving-tags.sh'
+      - 'scripts/update-version.sh'
       - 'tests/test-update-moving-tags.sh'
+      - 'tests/test-update-version.sh'
       - 'tests/test_release_workflows.py'
       - 'flake.nix'
 
@@ -28,9 +34,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Check shell syntax
-        run: bash -n scripts/update-moving-tags.sh tests/test-update-moving-tags.sh
+        run: |
+          for script in scripts/update-moving-tags.sh scripts/update-version.sh tests/test-update-moving-tags.sh tests/test-update-version.sh; do
+            bash -n "$script"
+          done
       - name: Test atomic tag updates
         run: bash tests/test-update-moving-tags.sh
+      - name: Test version update checks
+        run: bash tests/test-update-version.sh
       - name: Install Nix
         uses: cachix/install-nix-action@v32.1.0
         with:

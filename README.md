@@ -337,7 +337,7 @@ This repository is optimized for fast Claude Code updates. That makes the trust 
 ### What still requires trust
 
 - Trusting this repo means trusting the maintainer account and the GitHub Actions update workflow that creates and merges version bump PRs without waiting for pull request checks.
-- The upstream artifacts still come from Anthropic's npm package and native binary distribution.
+- The upstream artifacts come from Anthropic's native binary distribution, and its `latest` release channel decides which version is packaged.
 - Using the `claude-code` Cachix cache adds trust in this project's substituter key. Building locally avoids that extra trust layer.
 - Moving refs such as `main`, `v2`, and `latest` trade stricter change control for convenience and freshness.
 
@@ -415,7 +415,7 @@ nix develop
 
 ### Automated Updates
 
-This repository uses GitHub Actions to automatically check for new Claude Code versions every hour. When a new version is detected:
+This repository uses GitHub Actions to automatically check for new Claude Code versions every hour. The check reads Anthropic's `latest` release channel at `https://downloads.claude.ai/claude-code-releases/latest`, the same pointer the official installer reads. When a new version is detected:
 
 1. The update script fetches the native binary hashes and verifies the build on Linux
 2. A pull request with the version update is created and squash-merged right away, because `main` has no required checks
@@ -428,7 +428,7 @@ The automated update workflow runs:
 - Every hour (at the top of the hour)
 - On manual trigger via GitHub Actions UI
 
-This workflow is designed for freshness and build validation, not for manual review of every upstream release. New Claude Code versions are typically available in this flake within 30 minutes of being published to npm.
+This workflow is designed for freshness and build validation, not for manual review of every upstream release. A new Claude Code version typically reaches this flake's `main` branch within an hour after Anthropic's `latest` release channel starts serving it.
 
 ### Manual Updates
 
@@ -502,7 +502,7 @@ This downloads a self-contained binary bundled with Bun runtime.
 |--------|------------------------|----------------|
 | **Simplicity** | ✅ One command | Requires Nix |
 | **Same Binary** | ✅ Yes | ✅ Yes |
-| **Latest Version** | ⚠️ Can lag behind npm | ✅ Hourly updates |
+| **Latest Version** | ✅ Reads Anthropic's `latest` release channel directly | ✅ Hourly checks of the same channel |
 | **Version Pinning** | ❌ No | ✅ Git tags |
 | **Rollback** | ❌ Manual | ✅ `nix profile rollback` |
 | **Declarative** | ❌ No | ✅ NixOS/Home Manager |

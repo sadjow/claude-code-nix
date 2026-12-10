@@ -6,8 +6,6 @@ readonly GREEN='\033[0;32m'
 readonly YELLOW='\033[1;33m'
 readonly NC='\033[0m'
 
-readonly NPM_REGISTRY_URL="https://registry.npmjs.org"
-readonly PACKAGE_NAME="@anthropic-ai/claude-code"
 # Primary CDN is Anthropic-branded so users can verify the source; the GCS
 # bucket is the direct origin and stays as a fallback if the CDN is unavailable.
 readonly NATIVE_BASE_URLS=(
@@ -17,11 +15,18 @@ readonly NATIVE_BASE_URLS=(
 
 readonly NATIVE_PLATFORMS=("darwin-arm64" "darwin-x64" "linux-x64" "linux-arm64")
 
+# The pointer the official installer reads. It is served by the same hosts as
+# the binaries, so the version it names is one this package can download.
+readonly RELEASE_CHANNEL="latest"
+readonly VERSION_PATTERN='^[0-9]+\.[0-9]+\.[0-9]+$'
+
 readonly MAX_RETRIES=3
 readonly RETRY_BASE_DELAY=2
 
 log_info() { echo -e "${GREEN}[INFO]${NC} $1"; }
-log_warn() { echo -e "${YELLOW}[WARN]${NC} $1"; }
+# Warnings go to stderr because retry runs inside command substitutions that
+# capture a value from stdout.
+log_warn() { echo -e "${YELLOW}[WARN]${NC} $1" >&2; }
 log_error() { echo -e "${RED}[ERROR]${NC} $1"; }
 
 retry() {
@@ -47,16 +52,23 @@ get_current_version() {
     sed -n 's/.*version = "\([^"]*\)".*/\1/p' package.nix | head -1 || echo "unknown"
 }
 
-fetch_npm_version() {
-    if command -v curl >/dev/null 2>&1; then
-        curl -sf --max-time 10 "$NPM_REGISTRY_URL/$PACKAGE_NAME/latest" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p'
-    else
-        npm view "$PACKAGE_NAME" version 2>/dev/null
-    fi
+fetch_release_channel_version() {
+    local base_url version
+
+    for base_url in "${NATIVE_BASE_URLS[@]}"; do
+        version=$(curl -fsSL --max-time 10 "$base_url/$RELEASE_CHANNEL") || continue
+        # A host can answer with an error page instead of a version.
+        if [[ $version =~ $VERSION_PATTERN ]]; then
+            echo "$version"
+            return 0
+        fi
+    done
+
+    return 1
 }
 
-get_latest_version_from_npm() {
-    retry "$MAX_RETRIES" "$RETRY_BASE_DELAY" fetch_npm_version
+get_latest_version_from_release_channel() {
+    retry "$MAX_RETRIES" "$RETRY_BASE_DELAY" fetch_release_channel_version
 }
 
 fetch_native_hash() {
@@ -145,6 +157,10 @@ ensure_required_tools_installed() {
     command -v nix-prefetch-url >/dev/null 2>&1 || { log_error "nix-prefetch-url is required but not installed."; exit 1; }
 }
 
+ensure_release_channel_is_readable() {
+    command -v curl >/dev/null 2>&1 || { log_error "curl is required to read the release channel but is not installed. Pass --version to name the version instead."; exit 1; }
+}
+
 print_usage() {
     echo "Usage: $0 [OPTIONS]"
     echo ""
@@ -215,9 +231,10 @@ main() {
     if [ -n "$target_version" ]; then
         latest_version="$target_version"
     else
-        latest_version=$(get_latest_version_from_npm) || true
+        ensure_release_channel_is_readable
+        latest_version=$(get_latest_version_from_release_channel) || true
         if [ -z "$latest_version" ]; then
-            log_error "Failed to fetch latest version from npm after $MAX_RETRIES attempts"
+            log_error "Failed to read the latest version from the release channel after $MAX_RETRIES attempts"
             exit 1
         fi
     fi
