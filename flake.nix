@@ -50,6 +50,7 @@
             nixpkgs-fmt
             nix-prefetch-git
             cachix
+            jq
             (python3.withPackages (ps: [ ps.pyyaml ]))
           ];
         };

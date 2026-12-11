@@ -1,3 +1,4 @@
+import json
 import os
 import pathlib
 import re
@@ -204,6 +205,128 @@ class UpdateWorkflowStepsTest(unittest.TestCase):
             self.assertIn('The run did not complete', failed)
             self.assertNotIn('Already up to date', failed)
             self.assertNotIn('Pull request created', failed)
+
+
+# Records each call, lists the alarm issues, and keeps the body of a created issue.
+GH_STAND_IN = '''#!/usr/bin/env python3
+import json
+import os
+import sys
+
+arguments = sys.argv[1:]
+with open(os.environ['GH_CALLS'], 'a') as calls:
+    calls.write(json.dumps(arguments) + '\\n')
+if arguments[:2] == ['issue', 'list']:
+    with open(os.environ['GH_ISSUES']) as issues_file:
+        issues = json.load(issues_file)
+    if arguments[arguments.index('--state') + 1] == 'open':
+        issues = [issue for issue in issues if issue['state'] == 'OPEN']
+    print(json.dumps(issues))
+elif arguments[0] == 'api':
+    with open(os.environ['GH_ISSUE_BODY'], 'w') as body:
+        body.write(sys.stdin.read())
+'''
+
+
+class ReleaseFreshnessWorkflowStepsTest(unittest.TestCase):
+    STALL = {
+        'RELEASED_VERSION': '2.1.337',
+        'AWAITED_VERSION': '2.1.340',
+        'AWAITED_PUBLISHED_AT': '2026-12-08T22:05:51Z',
+        'AWAITED_RELEASE_URL': 'https://github.com/anthropics/claude-code/releases/tag/v2.1.340',
+        'GRACE_HOURS': '3',
+    }
+    STALL_TITLE = 'Release tags stopped at Claude Code 2.1.337, behind 2.1.340'
+    EARLIER_STALL_TITLE = 'Release tags stopped at Claude Code 2.1.337, behind 2.1.339'
+
+    def run_step(self, name, issues, **step_env):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/check-release-freshness.yml').read_text())
+        job = workflow['jobs']['check']
+        step = next(step for step in job['steps'] if step.get('name') == name)
+        self.assertEqual(set(step_env), set(step['env']))
+        workdir = tempfile.TemporaryDirectory()
+        self.addCleanup(workdir.cleanup)
+        workdir = pathlib.Path(workdir.name)
+        calls, body = workdir / 'gh-calls', workdir / 'issue-body.md'
+        (workdir / 'issues.json').write_text(json.dumps(issues))
+        calls.touch()
+        body.touch()
+        gh = workdir / 'bin/gh'
+        gh.parent.mkdir()
+        gh.write_text(GH_STAND_IN)
+        gh.chmod(0o755)
+
+        result = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', step['run']],
+                                capture_output=True, text=True,
+                                env={**os.environ, 'PATH': f'{gh.parent}{os.pathsep}{os.environ["PATH"]}',
+                                     'GH_CALLS': str(calls), 'GH_ISSUES': str(workdir / 'issues.json'),
+                                     'GH_ISSUE_BODY': str(body), 'ALARM_LABEL': job['env']['ALARM_LABEL'],
+                                     'GITHUB_SERVER_URL': 'https://github.com',
+                                     'GITHUB_REPOSITORY': 'example/claude-code-nix',
+                                     'GITHUB_REPOSITORY_OWNER': 'example', **step_env})
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return [json.loads(call) for call in calls.read_text().splitlines()], body.read_text()
+
+    def created_issues(self, issues):
+        calls, body = self.run_step('Open the alarm issue', issues, **self.STALL)
+        return [call for call in calls if call[:2] == ['api', 'repos/example/claude-code-nix/issues']], body
+
+    def closed_alarm(self, title, reason):
+        return {'title': title, 'state': 'CLOSED', 'stateReason': reason}
+
+    def test_stall_opens_an_issue_assigned_to_the_repository_owner(self):
+        (created,), body = self.created_issues([])
+
+        fields = dict(field.split('=', 1) for flag, field in zip(created, created[1:]) if flag in ('-f', '-F'))
+        self.assertEqual(fields, {'title': self.STALL_TITLE, 'labels[]': 'release-alarm',
+                                  'assignees[]': 'example', 'body': '@-'})
+        self.assertIn('`v2.1.337`', body)
+        self.assertIn('[Claude Code v2.1.340](https://github.com/anthropics/claude-code/releases/tag/v2.1.340)', body)
+        self.assertIn('`2026-12-08T22:05:51Z` (UTC), more than 3 hours before', body)
+        linked_workflows = re.findall(r'https://github\.com/example/claude-code-nix/actions/workflows/([\w.-]+)\)',
+                                      body)
+        self.assertEqual(len(linked_workflows), 4)
+        for workflow_file in linked_workflows:
+            self.assertTrue((ROOT / '.github/workflows' / workflow_file).is_file(),
+                            f'The alarm issue links to {workflow_file}, which does not exist')
+
+    def test_stall_with_an_open_alarm_opens_no_second_issue(self):
+        # Upstream moved from 2.1.339 to 2.1.340 while the first alarm was still open.
+        created, _ = self.created_issues([{'title': self.EARLIER_STALL_TITLE, 'state': 'OPEN', 'stateReason': ''}])
+
+        self.assertEqual(created, [])
+
+    def test_alarm_closed_as_not_planned_acknowledges_only_its_own_gap(self):
+        acknowledged, _ = self.created_issues([self.closed_alarm(self.STALL_TITLE, 'NOT_PLANNED')])
+        self.assertEqual(acknowledged, [])
+
+        wider_gap, _ = self.created_issues([self.closed_alarm(self.EARLIER_STALL_TITLE, 'NOT_PLANNED')])
+        self.assertEqual(len(wider_gap), 1, 'A gap that grew after the acknowledgement must raise a new alarm')
+
+    def test_gap_that_returns_after_a_recovery_raises_a_new_alarm(self):
+        created, _ = self.created_issues([self.closed_alarm(self.STALL_TITLE, 'COMPLETED')])
+
+        self.assertEqual(len(created), 1)
+
+    def test_fresh_tags_close_the_open_alarm(self):
+        calls, _ = self.run_step('Close the alarm issue',
+                                 [{'number': 7, 'state': 'OPEN'}, {'number': 5, 'state': 'CLOSED'}],
+                                 RELEASED_VERSION='2.1.345', GRACE_HOURS='3')
+
+        (closed,) = [call for call in calls if call[:2] == ['issue', 'close']]
+        options = dict(zip(closed[3::2], closed[4::2]))
+        self.assertEqual(closed[2], '7')
+        # The reason separates a recovery from an acknowledgement when the same gap returns.
+        self.assertEqual(options['--reason'], 'completed')
+        self.assertIn('`v2.1.345`', options['--comment'])
+        self.assertIn('more than 3 hours', options['--comment'])
+
+    def test_fresh_tags_without_an_alarm_change_nothing(self):
+        calls, _ = self.run_step('Close the alarm issue', [{'number': 5, 'state': 'CLOSED'}],
+                                 RELEASED_VERSION='2.1.345', GRACE_HOURS='3')
+
+        self.assertEqual([call[:2] for call in calls], [['issue', 'list']])
 
 
 if __name__ == '__main__':

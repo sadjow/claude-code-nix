@@ -1,0 +1,97 @@
+name: Check Release Freshness
+
+on:
+  schedule:
+    # GitHub delays or drops scheduled runs under load at the start of an hour.
+    - cron: '30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+# Two runs at once could each open an issue for the same stall.
+concurrency:
+  group: check-release-freshness
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ALARM_LABEL: release-alarm
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # A fork has issues disabled until its owner enables them. There the
+      # alarm has nowhere to go, so the steps below are skipped.
+      - name: Find out whether this repository accepts issues
+        id: issues
+        run: |
+          enabled=$(gh api "repos/$GITHUB_REPOSITORY" --jq .has_issues)
+          echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
+
+      - name: Compare release tags with upstream releases
+        id: freshness
+        if: steps.issues.outputs.enabled == 'true'
+        run: ./scripts/check-release-freshness.sh
+
+      - name: Open the alarm issue
+        if: steps.freshness.outputs.status == 'stale'
+        env:
+          RELEASED_VERSION: ${{ steps.freshness.outputs.released_version }}
+          AWAITED_VERSION: ${{ steps.freshness.outputs.awaited_version }}
+          AWAITED_PUBLISHED_AT: ${{ steps.freshness.outputs.awaited_published_at }}
+          AWAITED_RELEASE_URL: ${{ steps.freshness.outputs.awaited_release_url }}
+          GRACE_HOURS: ${{ steps.freshness.outputs.grace_hours }}
+        # One open issue covers a stall however far upstream moves ahead. An
+        # issue closed as not planned is the maintainer's acknowledgement of
+        # the gap in its title. An issue this workflow closed is not one, so a
+        # gap that returns after a recovery raises a new alarm.
+        run: |
+          title="Release tags stopped at Claude Code $RELEASED_VERSION, behind $AWAITED_VERSION"
+          alarms=$(gh issue list --state all --label "$ALARM_LABEL" --limit 100 --json title,state,stateReason)
+          if jq -e --arg title "$title" 'any(.[]; .state == "OPEN" or (.title == $title and .stateReason == "NOT_PLANNED"))' <<< "$alarms" > /dev/null; then
+            echo "The alarm for this stall is already raised or acknowledged."
+            exit 0
+          fi
+
+          gh label create "$ALARM_LABEL" --force --color D93F0B \
+            --description "The release tags fell behind upstream Claude Code releases"
+          workflows="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows"
+          # `gh issue create` assigns the issue in a second request, and a failure
+          # there would leave an open alarm that is assigned to nobody. This request
+          # creates the issue together with its assignee.
+          gh api "repos/$GITHUB_REPOSITORY/issues" --jq .html_url -f title="$title" \
+            -f "labels[]=$ALARM_LABEL" -f "assignees[]=$GITHUB_REPOSITORY_OWNER" -F body=@- <<EOF
+          The newest release tag of this repository is \`v$RELEASED_VERSION\`. Anthropic published [Claude Code v$AWAITED_VERSION]($AWAITED_RELEASE_URL) on GitHub at \`$AWAITED_PUBLISHED_AT\` (UTC), more than $GRACE_HOURS hours before this check ran.
+
+          A release is normally tagged here within an hour of its publication, so v$AWAITED_VERSION did not pass one of these steps:
+
+          1. [Update Claude Code Version]($workflows/update-claude-code.yml) packages the version that Anthropic's \`latest\` release channel serves and merges the update into \`main\`. It makes no update while that channel still serves the version that is already packaged, even after a newer release appears on GitHub.
+          2. [Build and Cache]($workflows/build.yml) builds the merged update.
+          3. [Create Version Tag]($workflows/create-version-tag.yml) creates the \`vX.Y.Z\` tag and moves \`latest\` and \`vX\` after that build succeeds.
+
+          [Check Release Freshness]($workflows/check-release-freshness.yml) runs every hour. It closes this issue when no upstream release that has been public for more than $GRACE_HOURS hours is newer than the newest release tag.
+
+          To stop the alarm for this gap, close this issue as not planned. That workflow then opens no issue while \`v$RELEASED_VERSION\` is the newest release tag and v$AWAITED_VERSION is the newest upstream release that has been public for more than $GRACE_HOURS hours. If you close this issue as completed while that gap remains, that workflow opens a new issue at its next run.
+          EOF
+
+      - name: Close the alarm issue
+        if: steps.freshness.outputs.status == 'fresh'
+        env:
+          RELEASED_VERSION: ${{ steps.freshness.outputs.released_version }}
+          GRACE_HOURS: ${{ steps.freshness.outputs.grace_hours }}
+        run: |
+          open_alarms=$(gh issue list --state open --label "$ALARM_LABEL" --json number)
+          for number in $(jq -r '.[].number' <<< "$open_alarms"); do
+            gh issue close "$number" --reason completed --comment "The newest release tag is \`v$RELEASED_VERSION\`, and no upstream release that has been public for more than $GRACE_HOURS hours is newer."
+          done

@@ -430,6 +430,8 @@ The automated update workflow runs:
 
 This workflow is designed for freshness and build validation, not for manual review of every upstream release. A new Claude Code version typically reaches this flake's `main` branch within an hour after Anthropic's `latest` release channel starts serving it.
 
+A second workflow, Check Release Freshness, raises an alarm when these updates stop. Every hour, it compares the newest `vX.Y.Z` tag of this repository with the Claude Code releases that Anthropic publishes on GitHub, a source the update workflow does not read. When a release has been public for longer than the grace period (`GRACE_HOURS` in `scripts/check-release-freshness.sh`) and this repository has no tag for that version or a newer one, the workflow opens an issue labeled `release-alarm` and assigns the issue to the repository owner. The workflow closes the issue when no release that has been public for longer than the grace period is newer than the newest tag. Closing the issue as not planned stops the alarm for the two versions named in the issue's title. In a repository whose issues are disabled, which is the default for a fork, the workflow opens no issue.
+
 ### Manual Updates
 
 #### Using the Update Script (Recommended)

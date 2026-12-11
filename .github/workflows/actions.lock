@@ -7,6 +7,8 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'cachix/cachix-action@v17'
         - 'cachix/install-nix-action@v32.1.0'
+    '.github/workflows/check-release-freshness.yml':
+        - 'actions/checkout@v7.0.1'
     '.github/workflows/create-version-tag.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/test-pr.yml':

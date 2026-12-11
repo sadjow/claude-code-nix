@@ -3,11 +3,14 @@ name: Test Release Automation
 on:
   pull_request:
     paths:
+      - '.github/workflows/check-release-freshness.yml'
       - '.github/workflows/create-version-tag.yml'
       - '.github/workflows/test-tagging.yml'
       - '.github/workflows/update-claude-code.yml'
+      - 'scripts/check-release-freshness.sh'
       - 'scripts/update-moving-tags.sh'
       - 'scripts/update-version.sh'
+      - 'tests/test-check-release-freshness.sh'
       - 'tests/test-update-moving-tags.sh'
       - 'tests/test-update-version.sh'
       - 'tests/test_release_workflows.py'
@@ -15,11 +18,14 @@ on:
   push:
     branches: [main]
     paths:
+      - '.github/workflows/check-release-freshness.yml'
       - '.github/workflows/create-version-tag.yml'
       - '.github/workflows/test-tagging.yml'
       - '.github/workflows/update-claude-code.yml'
+      - 'scripts/check-release-freshness.sh'
       - 'scripts/update-moving-tags.sh'
       - 'scripts/update-version.sh'
+      - 'tests/test-check-release-freshness.sh'
       - 'tests/test-update-moving-tags.sh'
       - 'tests/test-update-version.sh'
       - 'tests/test_release_workflows.py'
@@ -35,13 +41,15 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - name: Check shell syntax
         run: |
-          for script in scripts/update-moving-tags.sh scripts/update-version.sh tests/test-update-moving-tags.sh tests/test-update-version.sh; do
+          for script in scripts/check-release-freshness.sh scripts/update-moving-tags.sh scripts/update-version.sh tests/test-check-release-freshness.sh tests/test-update-moving-tags.sh tests/test-update-version.sh; do
             bash -n "$script"
           done
       - name: Test atomic tag updates
         run: bash tests/test-update-moving-tags.sh
       - name: Test version update checks
         run: bash tests/test-update-version.sh
+      - name: Test release freshness check
+        run: bash tests/test-check-release-freshness.sh
       - name: Install Nix
         uses: cachix/install-nix-action@v32.1.0
         with:
