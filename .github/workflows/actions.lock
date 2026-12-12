@@ -5,13 +5,13 @@ version: 'v0.0.3'
 workflows:
     '.github/workflows/build.yml':
         - 'actions/checkout@v7.0.1'
-        - 'cachix/cachix-action@v17'
+        - 'cachix/cachix-action@v18'
         - 'cachix/install-nix-action@v32.1.0'
     '.github/workflows/create-version-tag.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/test-pr.yml':
         - 'actions/checkout@v7.0.1'
-        - 'cachix/cachix-action@v17'
+        - 'cachix/cachix-action@v18'
         - 'cachix/install-nix-action@v32.1.0'
     '.github/workflows/test-tagging.yml':
         - 'actions/checkout@v7.0.1'
@@ -28,9 +28,9 @@ dependencies:
         commit: 'sha1-3d3c42e5aac5ba805825da76410c181273ba90b1'
         owner_id: 44036562
         repo_id: 197814629
-    'cachix/cachix-action@v17':
-        ref: 'v17'
-        commit: 'sha1-38b082610b782e7e93e209c35fd730d399dee866'
+    'cachix/cachix-action@v18':
+        ref: 'v18'
+        commit: 'sha1-982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d'
         owner_id: 36824654
         repo_id: 211717886
     'cachix/install-nix-action@v32.1.0':
