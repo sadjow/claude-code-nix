@@ -35,7 +35,7 @@ jobs:
       env:
         NIX_FIRST_BUILD_UID: 400
 
-    - uses: cachix/cachix-action@v17
+    - uses: cachix/cachix-action@v18
       if: github.ref == 'refs/heads/main'
       with:
         name: claude-code
