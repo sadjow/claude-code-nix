@@ -43,7 +43,7 @@ jobs:
       - name: Test version update checks
         run: bash tests/test-update-version.sh
       - name: Install Nix
-        uses: cachix/install-nix-action@v32.1.0
+        uses: cachix/install-nix-action@v32.1.1
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes

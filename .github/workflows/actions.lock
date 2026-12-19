@@ -6,19 +6,19 @@ workflows:
     '.github/workflows/build.yml':
         - 'actions/checkout@v7.0.1'
         - 'cachix/cachix-action@v18'
-        - 'cachix/install-nix-action@v32.1.0'
+        - 'cachix/install-nix-action@v32.1.1'
     '.github/workflows/create-version-tag.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/test-pr.yml':
         - 'actions/checkout@v7.0.1'
         - 'cachix/cachix-action@v18'
-        - 'cachix/install-nix-action@v32.1.0'
+        - 'cachix/install-nix-action@v32.1.1'
     '.github/workflows/test-tagging.yml':
         - 'actions/checkout@v7.0.1'
-        - 'cachix/install-nix-action@v32.1.0'
+        - 'cachix/install-nix-action@v32.1.1'
     '.github/workflows/update-claude-code.yml':
         - 'actions/checkout@v7.0.1'
-        - 'cachix/install-nix-action@v32.1.0'
+        - 'cachix/install-nix-action@v32.1.1'
         - 'peter-evans/create-pull-request@v8.1.3'
     '.github/workflows/verify-lockfile.yml':
         - 'actions/checkout@v7.0.1'
@@ -33,9 +33,9 @@ dependencies:
         commit: 'sha1-982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d'
         owner_id: 36824654
         repo_id: 211717886
-    'cachix/install-nix-action@v32.1.0':
-        ref: 'v32.1.0'
-        commit: 'sha1-382a9ed9481c7c1f94f68b72ef105b3417c73877'
+    'cachix/install-nix-action@v32.1.1':
+        ref: 'v32.1.1'
+        commit: 'sha1-f0447bf06aa65bf41cbcb8dc59be1676534b620c'
         owner_id: 36824654
         repo_id: 212301524
     'peter-evans/create-pull-request@v8.1.3':
