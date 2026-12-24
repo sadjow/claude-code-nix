@@ -9,6 +9,9 @@ workflows:
         - 'cachix/install-nix-action@v32.1.1'
     '.github/workflows/create-version-tag.yml':
         - 'actions/checkout@v7.0.1'
+    '.github/workflows/intel-mac.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'cachix/install-nix-action@v32.1.1'
     '.github/workflows/test-pr.yml':
         - 'actions/checkout@v7.0.1'
         - 'cachix/cachix-action@v18'

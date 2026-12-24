@@ -115,6 +115,70 @@ run_check() {
     return "$status"
 }
 
+# Packages 2.1.340 for real, with stand-ins for the downloads and the builds.
+# FAILING_PLATFORM names the platform whose binary cannot be downloaded.
+make_update_fixture() {
+    make_fixture 2.1.337
+    cp "$ROOT_DIR/package.nix" "$WORK/package.nix"
+    cp "$WORK/package.nix" "$FIXTURE/package.nix.before"
+    printf '#!/usr/bin/env bash\n' > "$BIN/nix"
+    cat > "$BIN/nix-prefetch-url" <<'SHIM'
+#!/usr/bin/env bash
+[[ -z "${FAILING_PLATFORM:-}" || "$1" != */"$FAILING_PLATFORM"/* ]] || exit 1
+printf '%052d\n' 0
+SHIM
+}
+
+run_update() {
+    (cd -- "$WORK" && PATH="$BIN:$PATH" RESPONSES="$RESPONSES" "$BASH" "$SCRIPT" --version 2.1.340) > "$RUN_LOG" 2>&1
+}
+
+assert_packaged_hash() {
+    grep -qE "\"$1\" = $2;" "$WORK/package.nix" || fail "$1 is not packaged with $2"
+}
+
+readonly NEW_HASH='"0{52}"'
+readonly CDN_MANIFEST='https://downloads.claude.ai/claude-code-releases/2.1.340/manifest.json'
+
+test_packages_a_release_without_an_intel_mac_binary() {
+    make_update_fixture
+    serve "$CDN_MANIFEST" '{"platforms":{"darwin-arm64":{},"linux-arm64":{},"linux-x64":{}}}'
+    FAILING_PLATFORM=darwin-x64 run_update || fail 'a release without an Intel Mac binary was not packaged'
+    assert_packaged_hash darwin-x64 null
+    assert_packaged_hash darwin-arm64 "$NEW_HASH"
+    assert_packaged_hash linux-x64 "$NEW_HASH"
+    assert_output_contains 'no darwin-x64 binary'
+
+    # The next release has the binary again.
+    sed -i.bak 's/version = "2.1.340"/version = "2.1.339"/' "$WORK/package.nix"
+    run_update || fail 'the next release was not packaged'
+    assert_packaged_hash darwin-x64 "$NEW_HASH"
+}
+
+test_stops_when_an_intel_mac_binary_cannot_be_downloaded() {
+    local manifest
+    for manifest in '{"platforms":{"darwin-x64":{},"linux-x64":{}}}' '<html><body>Service unavailable</body></html>' ''; do
+        make_update_fixture
+        [[ -z "$manifest" ]] || serve "$CDN_MANIFEST" "$manifest"
+        if FAILING_PLATFORM=darwin-x64 run_update; then
+            fail 'a temporary failure dropped Intel Macs from a release'
+        fi
+        cmp -s "$WORK/package.nix" "$FIXTURE/package.nix.before" || fail 'a failed update changed package.nix'
+    done
+}
+
+test_stops_when_any_other_platform_is_missing() {
+    local platform
+    for platform in darwin-arm64 linux-x64 linux-arm64; do
+        make_update_fixture
+        serve "$CDN_MANIFEST" '{"platforms":{"darwin-x64":{}}}'
+        if FAILING_PLATFORM=$platform run_update; then
+            fail "a release without $platform was packaged"
+        fi
+        cmp -s "$WORK/package.nix" "$FIXTURE/package.nix.before" || fail 'a failed update changed package.nix'
+    done
+}
+
 test_reports_release_channel_version_ahead_of_npm() {
     make_fixture 2.1.337
     serve "$CDN_LATEST" 2.1.340
@@ -223,4 +287,7 @@ run_test 'retries after every host fails once and reports only the version' test
 run_test 'fails when no host serves a valid version' test_fails_without_a_valid_version
 run_test 'checks an explicit version on a machine without curl' test_checks_an_explicit_version_without_curl
 run_test 'names curl when the release channel cannot be read without it' test_names_curl_when_the_release_channel_cannot_be_read_without_it
+run_test 'packages a release without an Intel Mac binary' test_packages_a_release_without_an_intel_mac_binary
+run_test 'stops when an Intel Mac binary cannot be downloaded' test_stops_when_an_intel_mac_binary_cannot_be_downloaded
+run_test 'stops when any other platform is missing' test_stops_when_any_other_platform_is_missing
 printf '\nAll version update regression tests passed.\n'

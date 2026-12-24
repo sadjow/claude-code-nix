@@ -369,6 +369,21 @@ If you prefer a slower update cadence with broader community review, upstream `n
 - No external runtime dependencies
 - Same binary as the official `claude.ai/install.sh` installer
 
+### Intel Macs
+
+[![Intel Mac](https://github.com/sadjow/claude-code-nix/actions/workflows/intel-mac.yml/badge.svg)](https://github.com/sadjow/claude-code-nix/actions/workflows/intel-mac.yml)
+
+The package still installs on Intel Macs, but they are not officially supported here:
+
+- A daily check builds and starts Claude Code on an Intel Mac. The badge above shows its latest result. Updates and version tags do not wait for it, and Cachix has no Intel builds.
+- If Anthropic publishes a release without an Intel binary, the build stops with a message. Install an earlier version tag instead, with `github:sadjow/claude-code-nix?ref=v<version>`. Tags up to v2.1.206 and tags released after this section was added install on Intel Macs. The ones in between do not.
+- Claude Code is Anthropic's own binary, but its `ripgrep` and `ps` helpers come from Nixpkgs 26.05, the last release with Intel Mac packages. It gets no security fixes after December 31, 2026.
+- Nix 2.36 and later have no Intel Mac installer. Nix 2.35.6 still does:
+
+  ```bash
+  curl -L https://releases.nixos.org/nix/nix-2.35.6/install | sh
+  ```
+
 ### Environment Variables
 
 The wrapper sets these environment variables:
