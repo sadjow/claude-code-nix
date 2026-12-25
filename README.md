@@ -375,6 +375,7 @@ If you prefer a slower update cadence with broader community review, upstream `n
 
 The package still installs on Intel Macs, but they are not officially supported here:
 
+- They will be dropped by August 2027 at the latest, when [GitHub retires its Intel runners](https://github.com/actions/runner-images/issues/13045) and the check below can no longer run. That happens sooner if Anthropic stops publishing Intel builds. Version tags from before then stay available.
 - A daily check builds and starts Claude Code on an Intel Mac. The badge above shows its latest result. Updates and version tags do not wait for it, and Cachix has no Intel builds.
 - If Anthropic publishes a release without an Intel binary, the build stops with a message. Install an earlier version tag instead, with `github:sadjow/claude-code-nix?ref=v<version>`. Tags up to v2.1.206 and tags released after this section was added install on Intel Macs. The ones in between do not.
 - Claude Code is Anthropic's own binary, but its `ripgrep` and `ps` helpers come from Nixpkgs 26.05, the last release with Intel Mac packages. It gets no security fixes after December 31, 2026.

@@ -30,7 +30,12 @@
       let
         pkgs = import (if system == intelMac then nixpkgs-darwin else nixpkgs) {
           inherit system;
-          config.allowUnfree = true;
+          config = {
+            allowUnfree = true;
+          } // lib.optionalAttrs (system == intelMac) {
+            # Silence the warning that Nixpkgs 26.05 prints on every evaluation. The README says when support ends.
+            allowDeprecatedx86_64Darwin = true;
+          };
           overlays = [ overlay ];
         };
       in
