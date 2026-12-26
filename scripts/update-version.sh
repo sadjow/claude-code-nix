@@ -14,6 +14,8 @@ readonly NATIVE_BASE_URLS=(
 )
 
 readonly NATIVE_PLATFORMS=("darwin-arm64" "darwin-x64" "linux-x64" "linux-arm64")
+# Intel macOS is best effort, so a release without its binary is still packaged.
+readonly OPTIONAL_PLATFORM="darwin-x64"
 
 # The pointer the official installer reads. It is served by the same hosts as
 # the binaries, so the version it names is one this package can download.
@@ -88,6 +90,24 @@ fetch_native_hash() {
     return 1
 }
 
+# A failed download can be temporary, so only a release manifest that lists the
+# other platforms and leaves this one out counts as not published.
+is_unpublished() {
+    local version="$1"
+    local platform="$2"
+    local base_url manifest
+
+    for base_url in "${NATIVE_BASE_URLS[@]}"; do
+        manifest=$(curl -fsSL --max-time 30 "$base_url/$version/manifest.json") || continue
+        if [[ $manifest == *'"linux-x64"'* ]]; then
+            [[ $manifest != *"\"$platform\""* ]]
+            return
+        fi
+    done
+
+    return 1
+}
+
 update_package_version() {
     local version="$1"
     sed -i.bak "s/version = \".*\"/version = \"$version\"/" package.nix
@@ -101,7 +121,7 @@ update_native_hash() {
     awk -v platform="$platform" -v hash="$hash" '
         /nativeHashes = \{/ { in_native_block=1 }
         in_native_block && $0 ~ "\"" platform "\"" {
-            sub(/= "[^"]*"/, "= \"" hash "\"")
+            sub(/= ("[^"]*"|null)/, "= " (hash == "null" ? hash : "\"" hash "\""))
         }
         in_native_block && /\};/ { in_native_block=0 }
         { print }
@@ -124,6 +144,11 @@ update_to_version() {
     for platform in "${NATIVE_PLATFORMS[@]}"; do
         log_info "  Fetching hash for $platform..."
         local native_hash=$(fetch_native_hash "$new_version" "$platform")
+        if [ -z "$native_hash" ] && [ "$platform" = "$OPTIONAL_PLATFORM" ] \
+            && is_unpublished "$new_version" "$platform"; then
+            log_warn "  This release has no $platform binary; it will not install on that platform"
+            native_hash=null
+        fi
         if [ -z "$native_hash" ]; then
             log_error "Failed to fetch native hash for $platform"
             mv package.nix.bak package.nix

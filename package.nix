@@ -30,6 +30,10 @@ let
     "linux-arm64" = "00f444fdscxv653bz8l30fjh3rmdmkwyq2bgwvxvi14zd272ja4f";
   };
 
+  # The updater sets a hash to null when a release has no binary for Intel macOS.
+  publishedHash = hash: if hash != null then hash else
+    throw "Claude Code ${version} has no ${stdenv.hostPlatform.system} build. Install an earlier version tag instead: https://github.com/sadjow/claude-code-nix#intel-macs";
+
   # Primary host is the Anthropic-branded CDN so users can verify the source;
   # the GCS bucket is the direct origin and stays as a fallback if the CDN is
   # unavailable. The sha256 pin guarantees both resolve to identical bytes.
@@ -38,7 +42,7 @@ let
       "https://downloads.claude.ai/claude-code-releases/${version}/${platform}/claude"
       "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/${version}/${platform}/claude"
     ];
-    sha256 = nativeHashes.${platform};
+    sha256 = publishedHash nativeHashes.${platform};
   };
 in
 stdenv.mkDerivation {
