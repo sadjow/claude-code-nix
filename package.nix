@@ -11,7 +11,7 @@
 }:
 
 let
-  version = "2.1.345";
+  version = "2.1.358";
 
   platformMap = {
     "aarch64-darwin" = "darwin-arm64";
@@ -24,11 +24,15 @@ let
     (throw "Claude Code is not supported on ${stdenv.hostPlatform.system}. Supported: aarch64-darwin, x86_64-darwin, x86_64-linux, aarch64-linux");
 
   nativeHashes = {
-    "darwin-arm64" = "0z3kmgasr3p9cw2gsa8gpygcnz7jna28dsf10cqd1jbgzscs592s";
-    "darwin-x64" = "1yb88sf64fa5p95dqaagag792m9fk8zg4hjlkqfxx9rfyl77ybjy";
-    "linux-x64" = "1mirj72kwkyixqc95jz0cgg4fdmi13bhgfqnfw0ld98cmn70ww5f";
-    "linux-arm64" = "1hasjxcmz4215hapnb3z6ywdl22xdqijz83jl4jawzq5iyrlgj8m";
+    "darwin-arm64" = "12cd9g1m10h3aj53c1mwr4qjfvzhcyrpzlyn662wqa4g4mz99h42";
+    "darwin-x64" = "0w0865rfwsalx6yzll67gyjm49kxlgb8nyar241l5sbjafnqdk7f";
+    "linux-x64" = "1m8p0r2fs27wxq6j9kghwii9jl4bw3flcsj6gmi3w1glpc3791ml";
+    "linux-arm64" = "00f444fdscxv653bz8l30fjh3rmdmkwyq2bgwvxvi14zd272ja4f";
   };
+
+  # The updater sets a hash to null when a release has no binary for Intel macOS.
+  publishedHash = hash: if hash != null then hash else
+    throw "Claude Code ${version} has no ${stdenv.hostPlatform.system} build. Install an earlier version tag instead: https://github.com/sadjow/claude-code-nix#intel-macs";
 
   # Primary host is the Anthropic-branded CDN so users can verify the source;
   # the GCS bucket is the direct origin and stays as a fallback if the CDN is
@@ -38,7 +42,7 @@ let
       "https://downloads.claude.ai/claude-code-releases/${version}/${platform}/claude"
       "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/${version}/${platform}/claude"
     ];
-    sha256 = nativeHashes.${platform};
+    sha256 = publishedHash nativeHashes.${platform};
   };
 in
 stdenv.mkDerivation {

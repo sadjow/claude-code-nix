@@ -1,0 +1,51 @@
+name: Intel Mac
+
+# Best effort: updates, release tags, and the binary cache do not wait for this
+# workflow, so a failure here never holds back the other platforms.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - 'package.nix'
+      - 'flake.nix'
+      - 'flake.lock'
+      - '.github/workflows/intel-mac.yml'
+  schedule:
+    # Merged version updates do not trigger push workflows.
+    - cron: '40 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@v32.1.1
+        with:
+          # Nix 2.35 is the last release line with an Intel macOS installer.
+          install_url: https://releases.nixos.org/nix/nix-2.35.6/install
+          install_sha256: 6f7bf206efb54cd4941fb274930dbc74fdfc16fcb06757ef261c8d7d69cfd60e
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build claude-code
+        run: nix build .#claude-code --print-build-logs
+
+      - name: Test claude-code
+        run: |
+          test "$(uname -m)" = x86_64
+          ./result/bin/claude --version | grep 'Claude Code'
+          ./result/bin/claude --help > /dev/null
