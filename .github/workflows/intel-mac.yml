@@ -8,6 +8,7 @@ on:
   pull_request:
     paths:
       - 'package.nix'
+      - 'release.json'
       - 'flake.nix'
       - 'flake.lock'
       - '.github/workflows/intel-mac.yml'

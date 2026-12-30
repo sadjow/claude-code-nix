@@ -32,12 +32,12 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event.workflow_run.head_sha }}
 
-      - name: Extract version from package.nix
+      - name: Extract version from release.json
         id: version
         run: |
-          VERSION=$(sed -n 's/.*version = "\([^"]*\)".*/\1/p' package.nix | head -1)
+          VERSION=$(jq -r .version release.json)
           if [[ ! $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::package.nix does not declare a release version: '$VERSION'"
+            echo "::error::release.json does not declare a release version: '$VERSION'"
             exit 1
           fi
           echo "version=$VERSION" >> $GITHUB_OUTPUT

@@ -329,7 +329,7 @@ This repository is optimized for fast Claude Code updates. That makes the trust 
 
 ### What is verified today
 
-- `package.nix` fetches the native binaries with fixed hashes, so a build only succeeds if the downloaded artifacts match the expected content.
+- `release.json` holds the SHA-256 checksums that Anthropic publishes with each release, and `package.nix` fetches the native binaries with them. A build only succeeds if the downloaded file matches.
 - `flake.lock` pins the flake inputs for a given repository revision.
 - The packaged binary disables Claude's built-in auto-updater, so updates happen through Nix rather than self-modification.
 - The update workflow builds the package on Linux before it opens a version bump PR, and CI builds and smoke-tests the merged commit on Ubuntu and macOS before any release tag moves.
@@ -363,7 +363,7 @@ If you prefer a slower update cadence with broader community review, upstream `n
 
 ### Package Architecture
 
-- Downloads pre-built native binary from Anthropic's CDN
+- Downloads the pre-built native binary from Anthropic's CDN in compressed form, which is less than half the size of the plain binary
 - Self-contained Bun single-file executable (~180MB)
 - Uses `patchelf` on Linux for NixOS compatibility
 - No external runtime dependencies
@@ -417,7 +417,10 @@ cd claude-code-nix
 # Build the package
 nix build
 
-# Run tests
+# Build the package and check the version it reports
+nix flake check
+
+# Run it
 nix run . -- --version
 
 # Check for version updates
@@ -433,7 +436,7 @@ nix develop
 
 This repository uses GitHub Actions to automatically check for new Claude Code versions every hour. The check reads Anthropic's `latest` release channel at `https://downloads.claude.ai/claude-code-releases/latest`, the same pointer the official installer reads. When a new version is detected:
 
-1. The update script fetches the native binary hashes and verifies the build on Linux
+1. The update script reads the binary checksums from Anthropic's release manifest and verifies the build on Linux
 2. A pull request with the version update is created and squash-merged right away, because `main` has no required checks
 3. The merged commit is built and smoke-tested on both Ubuntu and macOS and pushed to Cachix
 4. Version tags are created and moved only after that build succeeds (`vX.Y.Z`, `vX`, `latest`)
@@ -458,15 +461,15 @@ This workflow is designed for freshness and build validation, not for manual rev
 ./scripts/update-version.sh
 
 # Update to specific version
-./scripts/update-version.sh --version 1.0.82
+./scripts/update-version.sh --version 2.1.340
 
 # Show help
 ./scripts/update-version.sh --help
 ```
 
 The script automatically:
-- Updates the version in `package.nix`
-- Fetches native binary hashes for all platforms (darwin-arm64, darwin-x64, linux-x64, linux-arm64)
+- Updates the version in `release.json`
+- Reads the binary checksums for all platforms (darwin-arm64, darwin-x64, linux-x64, linux-arm64) from Anthropic's release manifest
 - Updates `flake.lock` with latest nixpkgs
 - Verifies the build succeeds
 
@@ -474,12 +477,11 @@ The script automatically:
 
 If you prefer to update manually:
 
-1. Edit `package.nix` and change the `version` field
-2. For each platform, fetch the native binary hash: `nix-prefetch-url https://downloads.claude.ai/claude-code-releases/VERSION/PLATFORM/claude`
-3. Update the matching entry in the `nativeHashes` attribute set
-4. Build and test locally: `nix build && ./result/bin/claude --version`
-5. Update `flake.lock`: `nix flake update`
-6. Submit a pull request
+1. Edit `release.json` and change the `version` field
+2. Copy the `checksum` of each platform from `https://downloads.claude.ai/claude-code-releases/VERSION/manifest.zst.json`
+3. Build and test locally: `nix flake check && nix run . -- --version`
+4. Update `flake.lock`: `nix flake update`
+5. Submit a pull request
 
 ## Troubleshooting
 

@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'package.nix'
+      - 'release.json'
       - 'flake.nix'
       - 'flake.lock'
 
@@ -37,6 +38,9 @@ jobs:
           name: nix-community
           authToken: '${{ secrets.CACHIX_AUTH_TOKEN }}'
           skipPush: true
+
+      - name: Check the flake
+        run: nix flake check --print-build-logs
 
       - name: Build claude-code
         run: nix build .#claude-code -o result --print-build-logs

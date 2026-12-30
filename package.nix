@@ -7,11 +7,15 @@
 , ripgrep
 , bubblewrap
 , socat
+, zstd
+, versionCheckHook
+, writableTmpDirAsHomeHook
 , binName ? "claude"
+, release ? lib.importJSON ./release.json
 }:
 
 let
-  version = "2.1.358";
+  inherit (release) version;
 
   platformMap = {
     "aarch64-darwin" = "darwin-arm64";
@@ -23,15 +27,8 @@ let
   platform = platformMap.${stdenv.hostPlatform.system} or
     (throw "Claude Code is not supported on ${stdenv.hostPlatform.system}. Supported: aarch64-darwin, x86_64-darwin, x86_64-linux, aarch64-linux");
 
-  nativeHashes = {
-    "darwin-arm64" = "12cd9g1m10h3aj53c1mwr4qjfvzhcyrpzlyn662wqa4g4mz99h42";
-    "darwin-x64" = "0w0865rfwsalx6yzll67gyjm49kxlgb8nyar241l5sbjafnqdk7f";
-    "linux-x64" = "1m8p0r2fs27wxq6j9kghwii9jl4bw3flcsj6gmi3w1glpc3791ml";
-    "linux-arm64" = "00f444fdscxv653bz8l30fjh3rmdmkwyq2bgwvxvi14zd272ja4f";
-  };
-
-  # The updater sets a hash to null when a release has no binary for Intel macOS.
-  publishedHash = hash: if hash != null then hash else
+  # The updater sets a checksum to null when a release has no binary for Intel macOS.
+  publishedChecksum = checksum: if checksum != null then checksum else
     throw "Claude Code ${version} has no ${stdenv.hostPlatform.system} build. Install an earlier version tag instead: https://github.com/sadjow/claude-code-nix#intel-macs";
 
   # Primary host is the Anthropic-branded CDN so users can verify the source;
@@ -39,10 +36,10 @@ let
   # unavailable. The sha256 pin guarantees both resolve to identical bytes.
   nativeBinary = fetchurl {
     urls = [
-      "https://downloads.claude.ai/claude-code-releases/${version}/${platform}/claude"
-      "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/${version}/${platform}/claude"
+      "https://downloads.claude.ai/claude-code-releases/${version}/${platform}/claude.zst"
+      "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/${version}/${platform}/claude.zst"
     ];
-    sha256 = publishedHash nativeHashes.${platform};
+    sha256 = publishedChecksum release.checksums.${platform};
   };
 in
 stdenv.mkDerivation {
@@ -53,14 +50,15 @@ stdenv.mkDerivation {
   # Stripping corrupts the embedded Bun trailer.
   dontStrip = true;
 
-  nativeBuildInputs = [ makeBinaryWrapper ]
+  nativeBuildInputs = [ makeBinaryWrapper zstd ]
     ++ lib.optionals stdenv.hostPlatform.isElf [ autoPatchelfHook ];
 
   installPhase = ''
     runHook preInstall
     mkdir -p $out/bin
 
-    install -m755 ${nativeBinary} $out/bin/.claude-unwrapped
+    zstd --decompress --quiet ${nativeBinary} -o $out/bin/.claude-unwrapped
+    chmod 755 $out/bin/.claude-unwrapped
 
     makeBinaryWrapper $out/bin/.claude-unwrapped $out/bin/${binName} \
       --inherit-argv0 \
@@ -82,6 +80,10 @@ stdenv.mkDerivation {
 
     runHook postInstall
   '';
+
+  doInstallCheck = true;
+  nativeInstallCheckInputs = [ versionCheckHook writableTmpDirAsHomeHook ];
+  versionCheckKeepEnvironment = [ "HOME" ];
 
   meta = with lib; {
     description = "Claude Code - AI coding assistant in your terminal";
