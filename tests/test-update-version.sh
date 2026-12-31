@@ -122,10 +122,17 @@ readonly NEW_CHECKSUM=$(printf '%064d' 0)
 readonly CDN_MANIFEST='https://downloads.claude.ai/claude-code-releases/2.1.340/manifest.zst.json'
 readonly ORIGIN_MANIFEST='https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/2.1.340/manifest.zst.json'
 
-# Packages 2.1.340 with a stand-in for the build.
+# Packages 2.1.340 with a stand-in for the lock update and the build.
 make_update_fixture() {
     make_fixture 2.1.337
-    printf '#!/usr/bin/env bash\n' > "$BIN/nix"
+    cat > "$BIN/nix" <<'SHIM'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$NIX_CALLS"
+if [[ "$1" == build && -n "${BUILD_ERROR:-}" ]]; then
+    printf '%s\n' "$BUILD_ERROR" >&2
+    exit 1
+fi
+SHIM
 }
 
 # Prints a manifest of the given version that lists the given platforms.
@@ -137,7 +144,8 @@ manifest_of() {
 }
 
 run_update() {
-    (cd -- "$WORK" && PATH="$BIN:$PATH" RESPONSES="$RESPONSES" "$BASH" "$SCRIPT" --version 2.1.340) > "$RUN_LOG" 2>&1
+    (cd -- "$WORK" && PATH="$BIN:$PATH" RESPONSES="$RESPONSES" NIX_CALLS="$NIX_CALLS" \
+        "$BASH" "$SCRIPT" --version 2.1.340) > "$RUN_LOG" 2>&1
 }
 
 assert_packaged_checksum() {
@@ -155,6 +163,27 @@ test_packages_the_checksums_of_the_release_manifest() {
             "$(jq -c '.checksums | keys' "$WORK/release.json")" 'the packaged platforms changed'
         assert_equal "$NEW_CHECKSUM" "$(jq -r '.checksums | map(.) | unique | .[]' "$WORK/release.json")" 'a checksum was not updated'
     done
+}
+
+serve_complete_release() {
+    serve "$CDN_MANIFEST" "$(manifest_of 2.1.340 darwin-arm64 darwin-x64 linux-arm64 linux-x64)"
+}
+
+# A lock updated after the build would reach main without any build.
+test_builds_with_the_lock_that_is_published() {
+    make_update_fixture
+    serve_complete_release
+    run_update || fail 'the release was not packaged'
+    assert_equal $'flake update\nbuild .#claude-code' "$(cat "$NIX_CALLS")" 'the wrong Nix commands ran'
+}
+
+test_reports_why_the_build_failed() {
+    make_update_fixture
+    serve_complete_release
+    if BUILD_ERROR="error: attribute 'libz' missing" run_update; then
+        fail 'a release that does not build was packaged'
+    fi
+    assert_output_contains "error: attribute 'libz' missing"
 }
 
 test_packages_a_release_without_an_intel_mac_binary() {
@@ -323,6 +352,8 @@ run_test 'fails when no host serves a valid version' test_fails_without_a_valid_
 run_test 'checks an explicit version on a machine without curl' test_checks_an_explicit_version_without_curl
 run_test 'names curl when the release channel cannot be read without it' test_names_curl_when_the_release_channel_cannot_be_read_without_it
 run_test 'packages the checksums of the release manifest' test_packages_the_checksums_of_the_release_manifest
+run_test 'builds with the lock that is published' test_builds_with_the_lock_that_is_published
+run_test 'reports why the build failed' test_reports_why_the_build_failed
 run_test 'packages a release without an Intel Mac binary' test_packages_a_release_without_an_intel_mac_binary
 run_test 'stops without a usable release manifest' test_stops_without_a_usable_manifest
 run_test 'stops on a malformed checksum' test_stops_on_a_malformed_checksum

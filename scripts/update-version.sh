@@ -120,11 +120,14 @@ update_to_version() {
             '.[$platform] = (if $checksum == "" then null else $checksum end)' <<< "$checksums")
     done
 
+    # The lock is published with the version bump, so the build must use it.
+    update_flake_lock
+
     jq -n --arg version "$new_version" --argjson checksums "$checksums" \
         '{version: $version, checksums: $checksums}' > release.json
 
     log_info "Verifying build..."
-    if ! nix build .#claude-code > /dev/null 2>&1; then
+    if ! nix build .#claude-code; then
         log_error "Build verification failed"
         return 1
     fi
@@ -245,7 +248,6 @@ main() {
 
     log_info "Successfully updated claude-code from $current_version to $latest_version"
 
-    update_flake_lock
     show_changes
 }
 
