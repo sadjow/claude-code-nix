@@ -473,7 +473,7 @@ The script automatically:
 - Updates the version in `release.json`
 - Reads the binary checksums for all platforms (darwin-arm64, darwin-x64, linux-x64, linux-arm64) from Anthropic's release manifest
 - Updates `flake.lock` with latest nixpkgs
-- Verifies the build succeeds
+- Verifies that the build succeeds with that lock
 
 #### Manual Process
 
@@ -481,8 +481,8 @@ If you prefer to update manually:
 
 1. Edit `release.json` and change the `version` field
 2. Copy the `checksum` of each platform from `https://downloads.claude.ai/claude-code-releases/VERSION/manifest.zst.json`
-3. Build and test locally: `nix flake check && nix run . -- --version`
-4. Update `flake.lock`: `nix flake update`
+3. Update `flake.lock`: `nix flake update`
+4. Build and test locally: `nix flake check && nix run . -- --version`
 5. Submit a pull request
 
 ## Troubleshooting
