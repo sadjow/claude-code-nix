@@ -21,6 +21,7 @@ readonly OPTIONAL_PLATFORM="darwin-x64"
 # the binaries, so the version it names is one this package can download.
 readonly RELEASE_CHANNEL="latest"
 readonly VERSION_PATTERN='^[0-9]+\.[0-9]+\.[0-9]+$'
+readonly CHECKSUM_PATTERN='^[0-9a-f]{64}$'
 
 readonly MAX_RETRIES=3
 readonly RETRY_BASE_DELAY=2
@@ -51,7 +52,7 @@ retry() {
 }
 
 get_current_version() {
-    sed -n 's/.*version = "\([^"]*\)".*/\1/p' package.nix | head -1 || echo "unknown"
+    jq -r .version release.json
 }
 
 fetch_release_channel_version() {
@@ -73,16 +74,18 @@ get_latest_version_from_release_channel() {
     retry "$MAX_RETRIES" "$RETRY_BASE_DELAY" fetch_release_channel_version
 }
 
-fetch_native_hash() {
+# Prints the manifest that Anthropic publishes with each release. It lists the
+# SHA-256 checksum of the compressed binary for every platform.
+fetch_release_manifest() {
     local version="$1"
-    local platform="$2"
+    local base_url manifest
 
     for base_url in "${NATIVE_BASE_URLS[@]}"; do
-        local binary_url="$base_url/$version/$platform/claude"
-        local hash
-        hash=$(nix-prefetch-url "$binary_url" 2>/dev/null | tail -1)
-        if [ -n "$hash" ]; then
-            echo "$hash" | tr -d '\n'
+        manifest=$(curl -fsSL --max-time 30 "$base_url/$version/manifest.zst.json") || continue
+        # A host can answer with an error page instead of a manifest.
+        if jq -e --arg version "$version" '.version == $version and (.platforms | type == "object")' \
+            <<< "$manifest" > /dev/null 2>&1; then
+            echo "$manifest"
             return 0
         fi
     done
@@ -90,75 +93,35 @@ fetch_native_hash() {
     return 1
 }
 
-# A failed download can be temporary, so only a release manifest that lists the
-# other platforms and leaves this one out counts as not published.
-is_unpublished() {
-    local version="$1"
-    local platform="$2"
-    local base_url manifest
-
-    for base_url in "${NATIVE_BASE_URLS[@]}"; do
-        manifest=$(curl -fsSL --max-time 30 "$base_url/$version/manifest.json") || continue
-        if [[ $manifest == *'"linux-x64"'* ]]; then
-            [[ $manifest != *"\"$platform\""* ]]
-            return
-        fi
-    done
-
-    return 1
-}
-
-update_package_version() {
-    local version="$1"
-    sed -i.bak "s/version = \".*\"/version = \"$version\"/" package.nix
-}
-
-update_native_hash() {
-    local platform="$1"
-    local hash="$2"
-    local temp_file=$(mktemp)
-
-    awk -v platform="$platform" -v hash="$hash" '
-        /nativeHashes = \{/ { in_native_block=1 }
-        in_native_block && $0 ~ "\"" platform "\"" {
-            sub(/= ("[^"]*"|null)/, "= " (hash == "null" ? hash : "\"" hash "\""))
-        }
-        in_native_block && /\};/ { in_native_block=0 }
-        { print }
-    ' package.nix > "$temp_file"
-    mv "$temp_file" package.nix
-}
-
-cleanup_backup_files() {
-    rm -f package.nix.bak
-}
-
 update_to_version() {
     local new_version="$1"
 
     log_info "Updating to version $new_version..."
 
-    update_package_version "$new_version"
+    local manifest
+    if ! manifest=$(retry "$MAX_RETRIES" "$RETRY_BASE_DELAY" fetch_release_manifest "$new_version"); then
+        log_error "Failed to read the release manifest of version $new_version"
+        exit 1
+    fi
 
-    log_info "Fetching native binary hashes..."
+    local checksums='{}'
+    local platform checksum
     for platform in "${NATIVE_PLATFORMS[@]}"; do
-        log_info "  Fetching hash for $platform..."
-        local native_hash=$(fetch_native_hash "$new_version" "$platform")
-        if [ -z "$native_hash" ] && [ "$platform" = "$OPTIONAL_PLATFORM" ] \
-            && is_unpublished "$new_version" "$platform"; then
+        checksum=$(jq -r --arg platform "$platform" '.platforms[$platform].checksum // empty' <<< "$manifest")
+        if [[ $checksum =~ $CHECKSUM_PATTERN ]]; then
+            log_info "  $platform: $checksum"
+        elif [ -z "$checksum" ] && [ "$platform" = "$OPTIONAL_PLATFORM" ]; then
             log_warn "  This release has no $platform binary; it will not install on that platform"
-            native_hash=null
-        fi
-        if [ -z "$native_hash" ]; then
-            log_error "Failed to fetch native hash for $platform"
-            mv package.nix.bak package.nix
+        else
+            log_error "The release manifest has no valid checksum for $platform: '$checksum'"
             exit 1
         fi
-        log_info "  $platform: $native_hash"
-        update_native_hash "$platform" "$native_hash"
+        checksums=$(jq --arg platform "$platform" --arg checksum "$checksum" \
+            '.[$platform] = (if $checksum == "" then null else $checksum end)' <<< "$checksums")
     done
 
-    cleanup_backup_files
+    jq -n --arg version "$new_version" --argjson checksums "$checksums" \
+        '{version: $version, checksums: $checksums}' > release.json
 
     log_info "Verifying build..."
     if ! nix build .#claude-code > /dev/null 2>&1; then
@@ -179,11 +142,11 @@ ensure_in_repository_root() {
 
 ensure_required_tools_installed() {
     command -v nix >/dev/null 2>&1 || { log_error "nix is required but not installed."; exit 1; }
-    command -v nix-prefetch-url >/dev/null 2>&1 || { log_error "nix-prefetch-url is required but not installed."; exit 1; }
+    command -v jq >/dev/null 2>&1 || { log_error "jq is required but not installed."; exit 1; }
 }
 
-ensure_release_channel_is_readable() {
-    command -v curl >/dev/null 2>&1 || { log_error "curl is required to read the release channel but is not installed. Pass --version to name the version instead."; exit 1; }
+ensure_curl_is_installed() {
+    command -v curl >/dev/null 2>&1 || { log_error "curl is required to read Anthropic's releases but is not installed."; exit 1; }
 }
 
 print_usage() {
@@ -197,7 +160,7 @@ print_usage() {
     echo "Examples:"
     echo "  $0                    # Update to latest version"
     echo "  $0 --check            # Check if update is available"
-    echo "  $0 --version 1.0.82   # Update to specific version"
+    echo "  $0 --version 2.1.340  # Update to specific version"
 }
 
 parse_arguments() {
@@ -239,7 +202,7 @@ update_flake_lock() {
 show_changes() {
     echo ""
     log_info "Changes made:"
-    git diff --stat package.nix flake.lock 2>/dev/null || true
+    git diff --stat release.json flake.lock 2>/dev/null || true
 }
 
 main() {
@@ -256,7 +219,7 @@ main() {
     if [ -n "$target_version" ]; then
         latest_version="$target_version"
     else
-        ensure_release_channel_is_readable
+        ensure_curl_is_installed
         latest_version=$(get_latest_version_from_release_channel) || true
         if [ -z "$latest_version" ]; then
             log_error "Failed to read the latest version from the release channel after $MAX_RETRIES attempts"
@@ -277,6 +240,7 @@ main() {
         exit 1  # Non-zero signals that an update is available
     fi
 
+    ensure_curl_is_installed
     update_to_version "$latest_version"
 
     log_info "Successfully updated claude-code from $current_version to $latest_version"

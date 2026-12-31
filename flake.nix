@@ -56,11 +56,14 @@
           };
         };
 
+        checks.${system}.claude-code = pkgs.claude-code;
+
         devShells.${system}.default = pkgs.mkShell {
           buildInputs = with pkgs; [
             nixpkgs-fmt
             nix-prefetch-git
             cachix
+            jq
             (python3.withPackages (ps: [ ps.pyyaml ]))
           ];
         };

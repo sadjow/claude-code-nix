@@ -29,7 +29,7 @@ jobs:
       - name: Check for updates
         id: check
         run: |
-          echo "current=$(sed -n 's/.*version = "\([^"]*\)".*/\1/p' package.nix | head -1)" >> "$GITHUB_OUTPUT"
+          echo "current=$(jq -r .version release.json)" >> "$GITHUB_OUTPUT"
           if ./scripts/update-version.sh --check; then
             echo "update_needed=false" >> "$GITHUB_OUTPUT"
           else
@@ -43,7 +43,7 @@ jobs:
         # release channel that moves during the run cannot mislabel it.
         run: |
           ./scripts/update-version.sh
-          echo "version=$(sed -n 's/.*version = "\([^"]*\)".*/\1/p' package.nix | head -1)" >> "$GITHUB_OUTPUT"
+          echo "version=$(jq -r .version release.json)" >> "$GITHUB_OUTPUT"
 
       - name: Create Pull Request
         if: steps.check.outputs.update_needed == 'true'
@@ -59,13 +59,13 @@ jobs:
             This PR updates Claude Code from version `${{ steps.check.outputs.current }}` to `${{ steps.update.outputs.version }}`.
             
             ### Changes
-            - Updated `version` in `package.nix`
-            - Updated the native binary hashes in `package.nix`
+            - Updated the version in `release.json`
+            - Updated the binary checksums in `release.json`
             - Updated `flake.lock`
             
             ### Verification
-            - ✅ Version number updated in `package.nix`
-            - ✅ Native binary hashes fetched for every supported platform
+            - ✅ Version number updated in `release.json`
+            - ✅ Binary checksums read from Anthropic's release manifest
             - ✅ Build verified during CI
             - ✅ All changes automated via update script
             

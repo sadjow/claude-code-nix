@@ -1,3 +1,4 @@
+import json
 import os
 import pathlib
 import re
@@ -54,7 +55,7 @@ class CreateVersionTagStepsTest(unittest.TestCase):
         return result.stdout.strip()
 
     def commit_release(self, version):
-        (self.maintainer / 'package.nix').write_text(f'version = "{version}";\n')
+        (self.maintainer / 'release.json').write_text(json.dumps({'version': version}))
         self.git(self.maintainer, 'add', '-A')
         self.git(self.maintainer, 'commit', '-qm', f'Release {version}')
         return self.git(self.maintainer, 'rev-parse', 'HEAD')
@@ -155,11 +156,11 @@ class UpdateWorkflowStepsTest(unittest.TestCase):
         workdir = tempfile.TemporaryDirectory()
         self.addCleanup(workdir.cleanup)
         repository = pathlib.Path(workdir.name)
-        (repository / 'package.nix').write_text('version = "2.1.0";\n')
+        (repository / 'release.json').write_text('{"version": "2.1.0"}\n')
         (repository / 'scripts').mkdir()
         # Stands in for the release channel moving to 2.2.0 after the check step ran.
         (repository / 'scripts/update-version.sh').write_text(
-            '#!/usr/bin/env bash\nprintf \'version = "2.2.0";\\n\' > package.nix\n')
+            '#!/usr/bin/env bash\necho \'{"version": "2.2.0"}\' > release.json\n')
         (repository / 'scripts/update-version.sh').chmod(0o755)
         outputs = repository / 'outputs'
 
